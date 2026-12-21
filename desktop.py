@@ -408,7 +408,7 @@ def exact_command(text):
 
 def wake_pattern(wake):
     """The wake phrase as a pattern, with the other ways speech recognition writes the same sound."""
-    return {'assistant': 'assistan(?:t|ce)', 'leo': '(?:leo|lio|leeo|leel|hellio|paleo|assistan(?:t|ce))'}.get(wake.lower(), re.escape(wake))
+    return {'assistant': 'assistan(?:t|ce)', 'leo': '(?:leo|lio|leeo|leel|leon|neo|hellio|paleo|assistan(?:t|ce))'}.get(wake.lower(), re.escape(wake))
 
 
 def wake_command(text, wake='assistant'):

@@ -20,6 +20,7 @@ class Voice:
         self.model_lock = threading.Lock()
         self.model = None
         self.level = 0.0  # Loudness right now, for the meter. Zero when not recording.
+        self.heard = []  # How loud the last seconds were, to tell the room (fans, music, a crowd) from the person at the microphone.
 
     def load(self):
         with self.model_lock:
@@ -30,14 +31,27 @@ class Voice:
             errors = []
             # Prefer project cache, then reuse any existing default Hugging Face cache.
             for folder in [str(ROOT / 'models'), None]:
-                try:
-                    self.model = WhisperModel(name, device='cpu', compute_type='int8', cpu_threads=4,
-                        download_root=folder, local_files_only=True)
-                    return
-                except Exception as exc:
-                    errors.append(str(exc))
+                for device, kind in self.devices():
+                    try:
+                        model = WhisperModel(name, device=device, compute_type=kind, cpu_threads=4,
+                            download_root=folder, local_files_only=True)
+                        if device != 'cpu':
+                            import numpy as np
+                            list(model.transcribe(np.zeros(16000, 'float32'), language='en')[0])  # Fails here if the chip can't run it.
+                        self.model = model
+                        return
+                    except Exception as exc:
+                        errors.append(str(exc))
             raise RuntimeError('Cannot load cached speech model. Run download_voice_model.py once online. '
                                + errors[-1])
+
+    def devices(self):
+        """Where Whisper runs, best first. On an Apple chip the graphics part runs it about twice as fast as the CPU."""
+        import platform
+        import sys
+        wanted = self.config.get('whisper_device', 'auto')
+        chip = sys.platform == 'darwin' and platform.machine() == 'arm64'
+        return ([('mps', 'float16')] if wanted in ('auto', 'mps') and chip else []) + [('cpu', 'int8')]
 
     @staticmethod
     def refresh_microphones():
@@ -58,6 +72,11 @@ class Voice:
             return self._record(stop_event, status, pause, own_voice, overheard)
         finally:
             self.level = 0.0
+
+    def room(self):
+        """How loud the room is. A crowd talks all the time and the person at the microphone stops between commands,
+        so the quieter third of the last seconds is the room, whoever was talking."""
+        return sorted(self.heard)[len(self.heard) // 3] if len(self.heard) >= 30 else 0.0
 
     @staticmethod
     def speech_detector(rate):
@@ -92,6 +111,8 @@ class Voice:
         rate = int(sd.query_devices(device, 'input')['default_samplerate'])
         size = max(1, int(rate * 0.03))
         threshold = float(self.config.get('voice_threshold', 0.012))
+        # Only a voice this many times louder than the room counts: the person at the microphone, not the crowd around it.
+        margin = float(self.config.get('noise_margin', 2.5))
         maximum = max(3, min(30, float(self.config.get('max_utterance_seconds', 12))))
         with self.audio_lock:
             if stop_event.is_set():
@@ -111,13 +132,16 @@ class Voice:
                     block, _ = stream.read(size)  # A busy computer may drop a moment of sound. Carry on.
                     block = block[:, 0].copy()
                     self.level = float(np.sqrt(np.mean(block * block)))
-                    active = self.level >= threshold
+                    if not (own_voice and own_voice()):
+                        self.heard = (self.heard + [self.level])[-300:]  # Nine seconds.
+                    need = max(threshold, self.room() * margin)
+                    active = self.level >= need
                     if speech:
                         # A fan, music or a noisy room is louder than the line too, so also check that it is talking.
                         recent = (recent + [block])[-32:]
                         count += 1
                         if count % 3 == 0:
-                            loud = max(float(np.sqrt(np.mean(b * b))) for b in recent[-10:]) >= threshold
+                            loud = max(float(np.sqrt(np.mean(b * b))) for b in recent[-10:]) >= need
                             talking = speech(recent) >= (0.35 if voiced else 0.5) and loud
                         active = talking
                     if not voiced:
