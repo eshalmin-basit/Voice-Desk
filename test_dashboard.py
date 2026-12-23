@@ -72,12 +72,12 @@ class PillTests(unittest.TestCase):
     def test_a_suggestion_waiting_for_yes_is_asking(self):
         self.assertEqual(self.look(offer='Open Notes?', offer_words='Shall I open Notes?', offer_time=time.monotonic())[:2], ('asking', 'Shall I open Notes?'))
 
-    def test_opens_as_just_the_capsule_on_a_mac(self):
-        with patch('dashboard.MAC', True):
+    def test_opens_as_just_the_capsule(self):
+        with patch('dashboard.CAPSULE', True):
             self.assertTrue(pill_only({}))
             self.assertFalse(pill_only({'pill_only': False}))
             self.assertFalse(pill_only({'show_pill': False}))  # Never hide the window with nothing else on screen.
-        with patch('dashboard.MAC', False):
+        with patch('dashboard.CAPSULE', False):
             self.assertFalse(pill_only({}))
 
 

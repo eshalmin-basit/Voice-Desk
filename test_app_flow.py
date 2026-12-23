@@ -66,6 +66,7 @@ class SearchHereTests(unittest.TestCase):
         self.assertEqual(self.where('notes')[0], Command('note_edit', 'search|AI Ready school'))
         self.assertEqual(self.where('preview')[:2], (Command('window_do', 'search|AI Ready school'), 7))  # Its own search box.
         self.assertEqual(self.where('chrome', 'win32')[0], Command('web_search', 'AI Ready school'))
+        self.assertEqual(self.where('notepad', 'win32')[0], Command('web_search', 'AI Ready school'))
 
     def test_ai_guess_of_where_to_search_is_not_trusted(self):
         from app import understood
@@ -254,11 +255,11 @@ class FlowTests(unittest.TestCase):
             app.pending_action = (Command('shutdown'), 0, time.monotonic() + 45)
             question = app.asking('Your apps can still ask you to save. Shall I shut down your Mac?')
             self.assertNotIn('my name', question)
-            app.speak_on_mac(question)
+            app.speak_here(question)
             self.assertTrue(app.awake)  # So “yes” needs no name.
             self.assertEqual(app.asking('Close Notes.'), 'Close Notes. Should I go ahead?')
             app.pending_action, app.awake = None, False
-            app.speak_on_mac('Notes is open.')
+            app.speak_here('Notes is open.')
             self.assertFalse(app.awake)
 
     def test_a_song_goes_to_the_app_opened_last(self):

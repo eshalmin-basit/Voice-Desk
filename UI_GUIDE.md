@@ -17,6 +17,10 @@ On the laptop described in this conversation, that executable is:
 C:\Users\Eshalminbasit\AppData\Local\Programs\Python\Python312\pythonw.exe
 ```
 
+The dashboard may not appear: Voice Desk opens as just Leo's capsule at the top of the screen.
+Right-click the capsule and choose **Open Voice Desk**, or double-click Start_Assistant.pyw again.
+To always open the dashboard, turn off "Open as just the capsule" in Settings.
+
 You can create a Windows shortcut to Start_Assistant.pyw and put it on your desktop.
 The fallback launch command remains `python app.py` for troubleshooting.
 

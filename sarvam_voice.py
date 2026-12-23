@@ -1,10 +1,12 @@
 """Natural Indian voices from Sarvam (https://docs.sarvam.ai). Online: the words being spoken are sent there, never your own voice.
 
-The key is kept in the macOS Keychain, not in a file. If Sarvam is slow or can't be reached, the Mac's own voice speaks instead.
+The key is kept in the macOS Keychain or the Windows Credential Manager, not in a file. If Sarvam is slow or can't be reached, the computer's own voice speaks instead.
+To add the key on Windows, run this once and paste the key when it asks:  cmdkey /generic:"Voice Desk Sarvam" /user:VoiceDesk /pass
 """
 import http.client
 import json
 import subprocess
+import sys
 import threading
 
 VOICES = {'sarvam:priya': 'Priya, natural, female (online)', 'sarvam:ritu': 'Ritu, natural, female (online)', 'sarvam:kavya': 'Kavya, natural, female (online)',
@@ -16,7 +18,13 @@ _key, _connection, _lock, _remembered = None, None, threading.Lock(), {}
 
 def key():
     global _key
-    if _key is None:
+    if _key is None and sys.platform == 'win32':
+        try:
+            import win32cred
+            _key = win32cred.CredRead(KEYCHAIN, win32cred.CRED_TYPE_GENERIC)['CredentialBlob'].decode('utf-16-le').strip()
+        except Exception:
+            _key = ''  # There is none, so the voices of Windows are used.
+    elif _key is None:
         try:
             _key = subprocess.run(['security', 'find-generic-password', '-s', KEYCHAIN, '-w'], capture_output=True, text=True, timeout=5).stdout.strip()
         except (OSError, subprocess.SubprocessError):
@@ -63,7 +71,7 @@ def sound(text, voice, pace):
 
 
 class Saying:
-    """One sentence being spoken. `instead()` starts the Mac's own voice when Sarvam can't."""
+    """One sentence being spoken. `instead()` starts the computer's own voice when Sarvam can't."""
     def __init__(self, text, voice, pace, instead):
         self.stopped, self.other, self.instead = threading.Event(), None, instead
         self.thread = threading.Thread(target=self.run, args=(text, voice, pace), daemon=True)

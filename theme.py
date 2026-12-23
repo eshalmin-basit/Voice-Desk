@@ -16,6 +16,7 @@ SIGNAL, SIGNAL_SOFT = '#f5b335', '#ffefc9'
 ACTION, STOP, GOOD = '#2747c9', '#c23a2d', '#1f7a4d'
 
 MAC = sys.platform == 'darwin'
+CAPSULE = sys.platform in ('darwin', 'win32')  # Leo's capsule, the voices to choose from and interrupting it work on both.
 # Bahnschrift, Segoe UI and Consolas are Windows fonts; macOS has its own equivalents.
 DISPLAY, DISPLAY_BOLD = ('Helvetica Neue', 'Helvetica Neue Medium') if MAC else ('Bahnschrift', 'Bahnschrift SemiBold')
 TEXT_FACE, MONO = ('Helvetica Neue', 'Menlo') if MAC else ('Segoe UI', 'Consolas')

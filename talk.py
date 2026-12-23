@@ -6,6 +6,7 @@ import difflib
 import itertools
 import re
 import subprocess
+import sys
 from datetime import datetime
 import sarvam_voice
 
@@ -34,11 +35,15 @@ SMALL_TALK = [
     (r"(?:good ?)?bye|good night|see you(?: later)?", itertools.cycle(['Goodbye! I’m here whenever you need me.']))]
 
 
+def machine():
+    return 'Mac' if sys.platform == 'darwin' else 'laptop'
+
+
 def small_talk(text, name='Leo'):
     if ABILITIES.fullmatch(text.strip(' ?.!,')):
         return next(CAN_DO)
     if NAME.fullmatch(text.strip(' ?.!,')):
-        return f'I’m {name}, your helper on this Mac. Nice to meet you!'
+        return f'I’m {name}, your helper on this {machine()}. Nice to meet you!'
     words = text.lower().replace('’', "'").strip(' .!?,')
     words = re.sub(r',', '', words)
     return next((next(replies) for pattern, replies in SMALL_TALK if re.fullmatch(pattern, words)), '')
@@ -112,6 +117,9 @@ COMMON = [q for q, _ in (PLAN, HELP, AGAIN, HEAR, READ, SOUND, CHANGE, FINISHED)
 
 
 def label(name):
+    if sys.platform == 'win32' and name not in sarvam_voice.VOICES:
+        import win_voice
+        return win_voice.label(name)
     return sarvam_voice.VOICES.get(name) or VOICES.get(name, VOICES['Samantha'])
 
 
@@ -157,6 +165,14 @@ def for_mac(text):
     return meant, f'Did you mean Notes? You’re on a Mac, so I’ll {does}.'
 
 
+def for_windows(text):
+    """The other way round: Apple Notes and TextEdit only exist on a Mac, so Notepad is used."""
+    meant = re.sub(r'\b(?:apple notes|text ?edit)\b', 'Notepad', text, flags=re.I)
+    if meant == text or is_talk(text):
+        return text, ''
+    return meant, 'You’re on Windows, so I’ll use Notepad for that.'
+
+
 def starting(request):
     """What to say when a longer piece of writing begins."""
     return f'Sure. I’ll write {re.sub(r"^(?:me|us) ", "", request.strip(), flags=re.I).rstrip(" .")} for you.'
@@ -194,7 +210,7 @@ You have no internet, weather or news, and you can't see the screen. If you don'
 You can be told to: open any app, open notes, write an essay on any topic, delete the last paragraph, replace one word with another, make the title bold,
 undo, close notes, or remind me about something. If they want one of those, tell them the words to say.
 You can also: play any song on YouTube ("play Believer on YouTube"), open any app or folder, switch apps, close apps, search Google, scroll, snap a window left,
-turn the volume up or down, or shut down the Mac. Only ever suggest these commands, never make up others.
+turn the volume up or down, or shut down the {machine()}. Only ever suggest these commands, never make up others.
 Never talk about access, permissions, settings or what you are allowed to do, and never say you can't access something.
 If you can't do it, say so kindly in a few words and suggest the closest thing you can do.
 Examples: "can you play the song in my browser" -> "Sure! Just tell me the song, like: play Believer on YouTube."
@@ -256,7 +272,7 @@ class Sentences:
             self.done = len(text)
 
 
-# ---- speaking on a Mac ---------------------------------------------------
+# ---- speaking -------------------------------------------------------------
 
 def aloud(text, wake='assistant'):
     """Avoids the wake phrase, so the microphone can stay on while it talks. It does say its name when asked for it."""
@@ -305,6 +321,9 @@ def start_saying(text, config, volume=1.0):
     name, rate = config.get('voice_name', 'Samantha'), float(config.get('speech_rate', 170))
     if name in sarvam_voice.VOICES and volume and sarvam_voice.key():
         return sarvam_voice.Saying(text, name, pace(rate), lambda: start_saying(text, config | {'voice_name': 'Samantha'}))
+    if sys.platform == 'win32':
+        import win_voice
+        return win_voice.start_saying(text, name, rate, volume)
     voice = mac_voice(name if name in VOICES else 'Samantha')
     if voice.isSpeaking():
         voice.stopSpeaking()
@@ -316,6 +335,9 @@ def start_saying(text, config, volume=1.0):
 
 
 def installed_voices():
+    if sys.platform == 'win32':
+        import win_voice
+        return (list(sarvam_voice.VOICES) if sarvam_voice.key() else []) + win_voice.installed()
     try:
         listed = subprocess.run(['say', '-v', '?'], capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.SubprocessError):

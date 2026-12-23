@@ -14,7 +14,7 @@ from tkinter import ttk, messagebox
 import claude_online
 import talk
 from desktop import Command
-from theme import (Theme, meter_height, MAC, BODY, RAIL, PANEL, FIELD, INK, LINE, MUTED, WELL, WELL_KEY, WELL_TEXT,
+from theme import (Theme, meter_height, MAC, CAPSULE, BODY, RAIL, PANEL, FIELD, INK, LINE, MUTED, WELL, WELL_KEY, WELL_TEXT,
                    WELL_MUTED, SIGNAL, ACTION, STOP, GOOD, DISPLAY, DISPLAY_BOLD, TEXT_FACE, MONO)
 
 ROOT = Path(__file__).resolve().parent
@@ -61,8 +61,8 @@ def validated_settings(current, values, microphone):
 
 
 def pill_only(config):
-    """On a Mac, Voice Desk opens as just the capsule unless that is turned off."""
-    return MAC and config.get('show_pill', True) and config.get('pill_only', True)
+    """Voice Desk opens as just the capsule unless that is turned off."""
+    return CAPSULE and config.get('show_pill', True) and config.get('pill_only', True)
 
 
 def plain_error(text):
@@ -81,7 +81,7 @@ def action_question(command, window_title):
     return {'close_tab': ('Close this tab?', window_title),
             'close_window': ('Close this window?', window_title),
             'close_app': (f'Close {command.value}?', 'All its windows will close. It may ask you to save your work.'),
-            'control_screen': (f'Take control to {command.value[:1].lower()}{command.value[1:].rstrip(".")}?', 'I’ll use the mouse and keyboard, and send what’s on screen to Claude. Esc stops it.'),
+            'control_screen': (f'Take control to {command.value[:1].lower()}{command.value[1:].rstrip(".")}?', 'I’ll use the mouse and keyboard. ' + ('What’s on screen is sent to Claude.' if claude_online.ready() else 'Everything stays on this laptop.') + ' Esc stops it.'),
             'quit_assistant': ('Close completely?', 'You would have to open it again yourself.'),
             'lock': ('Lock this computer?', 'You will need to sign in again.'),
             'shutdown': ('Shut down this computer?', 'Save your work first. It starts straight away.'),
@@ -131,11 +131,12 @@ class Dashboard:
         self.update_services()
         self.root.bind('<Escape>', lambda e: app.stop_handsfree())
         self.draw_meter()
-        if MAC:
+        if CAPSULE:
             self.root.after(300, self.draw_pill)
+        if MAC:
             self.root.createcommand('::tk::mac::ReopenApplication', self.open_window)  # Clicking Voice Desk in the Dock.
-            if pill_only(app.config):
-                self.root.withdraw()  # Just the capsule. Its menu opens this window.
+        if pill_only(app.config):
+            self.root.withdraw()  # Just the capsule. Its menu opens this window.
 
     # ---- building blocks -------------------------------------------------
 
@@ -367,7 +368,7 @@ class Dashboard:
         if self.app.stop.is_set():
             return
         level = self.app.voice.level
-        if MAC and not self.in_front():  # Nobody sees it behind other apps, and drawing it keeps the processor busy.
+        if MAC and not self.in_front() or self.root.state() == 'withdrawn':  # Nobody sees it behind other apps, and drawing it keeps the processor busy.
             self.root.after(300, self.draw_meter)
             return
         if self.bars and (level or self.meter_moving):
@@ -436,7 +437,7 @@ class Dashboard:
                                           'Play relaxing piano music on YouTube']),
                   ('Spotify', ['Search Spotify for Ocean', 'Play Yellow by Coldplay on Spotify', 'Pause Spotify']),
                   ('Reminders', ['Remind me to stretch in 2 minutes', 'Save reminder', 'Show my tasks'])]
-        if MAC:
+        if CAPSULE:
             groups[:5] = [('Open anything', ['Open WhatsApp', 'Open Downloads', 'I want to listen to music', 'Switch to Safari', 'Close Calculator', 'What’s open?']),
                           ('In the open window', ['What’s on this window?', 'Click New Message', 'Search for whales here', 'Read this page', 'New window']),
                           ('Computer', ['Bluetooth settings', 'Volume up', 'Hide Music', 'Close all apps'])]
@@ -537,7 +538,7 @@ class Dashboard:
         self.vars['listen_on_start'] = tk.BooleanVar(value=app.config.get('listen_on_start', False))
         ttk.Checkbutton(card, text='Start listening for the wake phrase when Voice Desk opens', variable=self.vars['listen_on_start']).grid(
             row=6, column=0, columnspan=3, sticky='w', pady=(px(6), 0))
-        if MAC:
+        if CAPSULE:
             for row, (key, default, text) in enumerate([
                     ('show_pill', True, 'Show Leo’s capsule at the top of the screen'),
                     ('pill_only', True, 'Open as just the capsule (this window opens from its menu)'),
@@ -554,7 +555,7 @@ class Dashboard:
         self.field(card, 1, 'AI model', 'Runs in Ollama on this laptop.', app.models, ttk.Button(card, text='Refresh list', command=app.load_models))
         self.field(card, 2, 'Speaking speed', '80 is slow, 300 is fast.', ttk.Entry(card, textvariable=self.vars['speech_rate']),
                    ttk.Button(card, text='Test voice', command=self.test_voice))
-        if MAC:
+        if CAPSULE:
             self.voices = {talk.label(name): name for name in talk.installed_voices()}
             chosen = app.config.get('voice_name', 'Samantha')
             self.voice_choice = tk.StringVar(value=talk.label(chosen))
@@ -570,14 +571,15 @@ class Dashboard:
             ttk.Checkbutton(flags, text=name, variable=self.vars[key]).pack(side='left', padx=(0, px(26)))
 
         card = self.settings_card(body, 'Controlling the screen')
-        self.label(card, 'Say “take control and …” for a whole task. Claude chooses each step, so the words on your screen are sent to '
-                   'Anthropic over the internet. It asks before sending, buying or deleting. You pay Anthropic per use.',
+        self.label(card, 'Say “take control and …” for a whole task. The AI on this laptop chooses each step: free and private, but best at short tasks. '
+                   'With a Claude key, Claude chooses instead. It is better at long tasks, but the words on your screen are sent to Anthropic and you pay per use. '
+                   'Either way it asks before sending, buying or deleting.',
                    color=MUTED, wrap=True).grid(row=1, column=0, columnspan=3, sticky='ew', pady=(0, px(8)))
         self.vars['allow_screen_control'] = tk.BooleanVar(value=app.config.get('allow_screen_control', True))
         ttk.Checkbutton(card, text='Allow Voice Desk to control the screen', variable=self.vars['allow_screen_control']).grid(row=2, column=0, columnspan=3, sticky='w')
         self.claude_key = tk.StringVar()
         self.claude_status = tk.StringVar(value='A key is saved in Windows.' if claude_online.saved_key() else 'No key saved yet.')
-        self.field(card, 3, 'Claude key', 'From platform.claude.com. Kept in Windows Credential Manager, not in a file.',
+        self.field(card, 3, 'Claude key', 'Not needed. From platform.claude.com, kept in Windows Credential Manager, not in a file.',
                    ttk.Entry(card, textvariable=self.claude_key, show='•'), ttk.Button(card, text='Save and test', command=self.save_claude_key))
         line = self.row(card)
         line.grid(row=4, column=1, columnspan=2, sticky='ew', pady=px(6))
@@ -634,7 +636,7 @@ class Dashboard:
         try:
             values = {k: v.get() for k, v in self.vars.items()}
             values['ollama_model'] = self.app.model_name.get()
-            if MAC:
+            if CAPSULE:
                 values['voice_name'] = self.voices.get(self.voice_choice.get(), 'Samantha')
             updated = validated_settings(self.app.config, values, self.microphones[self.mic_name.get()])
             old_model = self.app.config.get('whisper_model')
@@ -848,7 +850,7 @@ class Dashboard:
             self.ask_detail.set(f'{self.ask_context}\nOr say “{self.wake()}, confirm action”. Expires in {seconds} seconds.')
 
     def test_voice(self):
-        if MAC:  # The voice chosen here, before it is saved.
+        if CAPSULE:  # The voice chosen here, before it is saved.
             talk.start_saying('Hello! This is how I sound.', self.app.config | {'voice_name': self.voices.get(self.voice_choice.get(), 'Samantha')})
         else:
             self.app.say('Your offline voice is working.')
@@ -887,8 +889,13 @@ class Dashboard:
         try:
             if self.app.config.get('show_pill', True):
                 if not self.pill:
-                    import mac_pill
-                    self.pill = mac_pill.Pill(on_click=self.pill_clicked, menu=self.pill_menu, roam=self.app.config.get('pill_roam', True))
+                    chosen = dict(on_click=self.pill_clicked, menu=self.pill_menu, roam=self.app.config.get('pill_roam', True))
+                    if MAC:
+                        import mac_pill
+                        self.pill = mac_pill.Pill(**chosen)
+                    else:
+                        import win_pill
+                        self.pill = win_pill.Pill(self.root, scale=max(1.0, self.root.winfo_fpixels('1i') / 96), **chosen)
                     if self.app.config.get('wake_effect', 'start') in ('start', 'every'):
                         self.play_wake()
                 state = self.pill_state()
@@ -903,17 +910,24 @@ class Dashboard:
                 self.pill = None
         except Exception as exc:  # The pill is only for show. Never let it stop the app.
             self.app.report(f'The pill on screen stopped: {exc}')
+            if not MAC and self.root.state() == 'withdrawn':
+                self.root.deiconify()  # Without the capsule there would be nothing left to click.
             return
         self.root.after(100, self.draw_pill)
 
     def play_wake(self):
         try:
-            import mac_wake
-            mac_wake.play(self.pill.capsule_on_screen() if self.pill else None)
+            leo = self.pill.capsule_on_screen() if self.pill else None
+            if MAC:
+                import mac_wake as wake
+                wake.play(leo)
+            else:
+                import win_wake as wake
+                wake.play(self.root, leo, max(1.0, self.root.winfo_fpixels('1i') / 96))
             if self.pill:
-                for arrival in mac_wake.ARRIVALS:  # The capsule takes in the light as it arrives.
+                for arrival in wake.ARRIVALS:  # The capsule takes in the light as it arrives.
                     self.root.after(int(arrival * 1000), self.pill.flash)
-            self.root.after(int((mac_wake.SECONDS + 0.8) * 1000), mac_wake.finish_all)
+            self.root.after(int((wake.SECONDS + 0.8) * 1000), wake.finish_all)
         except Exception as exc:  # Only for show.
             self.app.report(f'The wake-up effect didn’t play: {exc}')
 
@@ -951,7 +965,7 @@ class Dashboard:
         elif app.agent:
             state, hint, color = 'Using your screen', app.status.get().rstrip('.…') + '. Press Esc or move the mouse to stop.', SIGNAL
         elif app.speaking.is_set():
-            state, hint, color = 'Speaking', f'Say “{self.wake()}” to interrupt.' if MAC else 'Wait for the reply to finish before your next command.', WELL_TEXT
+            state, hint, color = 'Speaking', f'Say “{self.wake()}” to interrupt.' if CAPSULE else 'Wait for the reply to finish before your next command.', WELL_TEXT
         elif listening and not app.busy and app.voice.model is None:
             state, hint, color = 'Getting ready', 'Loading speech recognition. This takes a few seconds.', WELL_TEXT
         elif listening and not app.busy and not app.awake:

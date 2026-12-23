@@ -22,8 +22,8 @@ ABOUT = re.compile(r'\s*(?:,|:)?\s*(?:on|about|for|to|from|of|explaining|describ
 STATES = re.compile(r'\s*(?:is|was|are|were|has|have|had|will|would|can|could|should|must|needs?|by)\b', re.I)
 # "I have ideas about life" and "the note is late" are things to type, not requests for text.
 SENTENCE = re.compile(r'(?:i|you|he|she|it|we|they|this|that|these|those|there|here|dear|hi|hello|is|are|do|does)\b', re.I)
-# Pages that can be named in a request. Notes and TextEdit only exist on a Mac.
-PAGE = r'(?:(?:a|the|my|apple) )*(?:new )?(?P<page>notepad|notes?|textedit)(?: app)?' if sys.platform == 'darwin' else r'(?:a |the )?(?:new )?(?P<page>notepad)'
+# Pages that can be named in a request. On Windows, notes are the tabs of Notepad.
+PAGE = r'(?:(?:a|the|my|apple) )*(?:new )?(?P<page>notepad|notes?|textedit)(?: app)?' if sys.platform == 'darwin' else r'(?:(?:a|the|my) )*(?:new )?(?P<page>notepad|notes?)(?: app)?'
 PLACE = re.compile(rf'(?:open|in|go to|start) {PAGE}(?:,| and| then|, and)* ', re.I)
 AFTER = re.compile(r',? (?:and|then|and then) (save|send|print|share|post|submit|email) (?:it|that|this)\b.*$', re.I)
 PLACE_END = re.compile(rf' (?:in|into|on) {PAGE}$', re.I)
@@ -102,6 +102,9 @@ def settled(raw):
 
 def live_page(desktop, target, page, stop):
     """Somewhere to type the words while they are being written, or None to type them all at the end."""
+    if sys.platform == 'win32':
+        import win_screen
+        return win_screen.Live(desktop, target, page, stop)
     if sys.platform != 'darwin':
         return None
     import mac_screen
@@ -131,11 +134,41 @@ def unsafe(*names):
     return agent.never(*names) or agent.sensitive(*names)
 
 
+def word_page(handle):
+    """Word's page when the cursor is in it. Windows doesn't list it as a text box, so it needs its own check."""
+    if sys.platform != 'win32' or computer.program_of(handle) != 'winword':
+        return None
+    try:
+        front = screens.automation().GetFocusedElement()
+        if desktop_front() != handle or front.CurrentClassName != '_WwG':
+            return None
+        box = front.CurrentBoundingRectangle
+        return screens.Element(0, 'document', front.CurrentName, (box.left, box.top, box.right, box.bottom), focused=True, editable=True)
+    except Exception:
+        return None
+
+
+def word_text(handle):
+    """What is on Word's page, to check that a text arrived."""
+    from comtypes.gen import UIAutomationClient as uia
+    found = screens.automation().GetFocusedElement().GetCurrentPattern(10014)
+    return found.QueryInterface(uia.IUIAutomationTextPattern).DocumentRange.GetText(-1) if found else ''
+
+
+def desktop_front():
+    front = ctypes.windll.user32.GetForegroundWindow
+    front.restype = ctypes.c_void_p
+    return front()
+
+
 def writing_box(handle):
     """The text box with the cursor in this window, or None when there is nowhere safe to type."""
     window = computer.window_in_front(handle)
     if not window or unsafe(window[2], computer.program_of(handle)):
         return None
+    page = word_page(handle)
+    if page:
+        return page
     view = screens.read(*window, limit=400)
     box = next((e for e in view.elements if e.focused and e.editable), None)
     if not box or box.password or unsafe(box.name) or agent.SAFE_ENTER.search(box.name):
@@ -176,6 +209,13 @@ def new_note(desktop, stop):
 def arrived(handle, text):
     """Whether pasted text can be seen in the box. True when the app doesn't let its text be read."""
     window = computer.window_in_front(handle)
+    if word_page(handle):
+        last = screens.clean(text.strip().split('\n')[-1])[-30:]
+        for _ in range(10):  # Word shows a long text a moment later.
+            if last in screens.clean(word_text(handle)):
+                return True
+            time.sleep(0.2)
+        return False
     box = next((e for e in screens.read(*window, limit=400).elements if e.focused and e.editable), None) if window else None
     return not box or not box.value or screens.clean(text)[-30:] in box.value
 

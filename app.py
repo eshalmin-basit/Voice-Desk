@@ -50,6 +50,27 @@ from online import ONLINE_ACTIONS
 from theme import font
 
 
+def talks_back():
+    """Macs and Windows laptops: the voice can be interrupted, and Leo answers, offers and follows along. Other systems get the plain version."""
+    return sys.platform in ('darwin', 'win32')
+
+
+def apps_here():
+    """The apps, browsers and music of this computer: mac_apps.py, or win_apps.py with the same functions."""
+    if sys.platform == 'win32':
+        import win_apps
+        return win_apps
+    return mac_apps
+
+
+def window_here():
+    """Uses the window in front: mac_window.py, or win_window.py with the same functions."""
+    if sys.platform == 'win32':
+        import win_window
+        return win_window
+    return mac_window
+
+
 STOP_WORDS = {'stop', 'stop it', 'stop now', 'stop control', 'stop controlling', 'cancel', 'cancel action', 'stop listening'}
 
 
@@ -93,16 +114,42 @@ def understood(said, text):
 
 
 def browser_named(name):
-    """The Mac browser this name means, such as "chrome" for Google Chrome, or ''."""
+    """The browser this name means, such as "chrome" for Google Chrome, or ''."""
     name = re.sub(r' (?:browser|app)$', '', (name or '').lower().strip())
-    for browser in mac_apps.BROWSERS:
+    for browser in apps_here().BROWSERS:
         full = browser.lower()
         if name and name in (full, re.sub(r'^(?:google|microsoft) | browser$', '', full)):
             return browser
     return ''
 
 
+NOTES_APP = {'notes', 'notepad'}  # Where notes are kept: Notes on a Mac, Notepad on Windows.
+BROWSER_WORDS = r'(?:the |my )?((?:google )?chrome|(?:microsoft )?edge|firefox|brave|opera|vivaldi)(?: browser| app)?'
+OPEN_AND_SEARCH = re.compile(rf'(?:please )?(?:open|go to|start|launch) {BROWSER_WORDS} and (?:then )?(?:search|look up|google)(?: for| about)? (.+?)[.!?]?', re.I)
+SEARCH_NOTHING = re.compile(rf'(?:please )?(?:(?:open|go to|start) {BROWSER_WORDS} and )?(?:search|look up)(?: something)?(?: (?:on|in|with|using) {BROWSER_WORDS})?', re.I)
+
+
+def named_in_search(words):
+    """(browser, what to look for) in "whales on chrome" and "chrome for whales". The browser is '' when none is named."""
+    match = re.fullmatch(rf'(?:for |about )?(?P<what>.+?) (?:on|in|with|using) {BROWSER_WORDS}', words, re.I) \
+        or re.fullmatch(rf'(?:on |in )?{BROWSER_WORDS} (?:for|about) (?P<what>.+)', words, re.I)
+    browser = browser_named(match[2] if match and match.start('what') == match.start(1) else match[1]) if match else ''
+    return (browser, match['what']) if browser else ('', words)
+
+
 SMALL_WORDS = {'a', 'an', 'the', 'my', 'to', 'of', 'on', 'in', 'for', 'about', 'and', 'with', 'me', 'some', 'short'}
+
+def already_running():
+    """On Windows: None when Voice Desk runs already, after asking that one to show its window. Otherwise a check for being asked."""
+    import ctypes
+    api = ctypes.WinDLL('kernel32', use_last_error=True)
+    api.CreateEventW.restype = ctypes.c_void_p
+    signal = ctypes.c_void_p(api.CreateEventW(None, False, False, 'Local\\VoiceDeskShowWindow'))
+    if ctypes.get_last_error() == 183:  # It exists, so another one made it.
+        api.SetEvent(signal)
+        return None
+    return lambda: api.WaitForSingleObject(signal, 0) == 0
+
 
 class StepQuestion:
     """A step on screen that waits for a yes. The task's own thread waits here for the answer."""
@@ -180,13 +227,13 @@ class Assistant:
 
     def warm_up(self):
         """Load the voice and the AI before the first question, so it answers in about a second instead of ten."""
-        if sys.platform == 'darwin':
+        if talks_back():
             try:
                 talk.start_saying('Ready', self.config, volume=0.0)
             except Exception:
                 pass  # It is reported when there is something to say.
         voice = self.config.get('voice_name', '')
-        if sys.platform == 'darwin' and voice in talk.sarvam_voice.VOICES and talk.sarvam_voice.key():
+        if talks_back() and voice in talk.sarvam_voice.VOICES and talk.sarvam_voice.key():
             threading.Thread(target=talk.sarvam_voice.warm_up, args=(voice, talk.pace(float(self.config.get('speech_rate', 170))), talk.COMMON), daemon=True).start()
         try:
             ollama_api('generate', {'model': self.config['ollama_model'], 'stream': False, 'keep_alive': '30m', 'options': {'num_ctx': 4096}})
@@ -221,7 +268,7 @@ class Assistant:
         self.log.insert('end', f'{datetime.now():%H:%M:%S}  {text}\n')
         self.log.see('end')
         self.log.configure(state='disabled')
-        try:  # Kept on this Mac only, so a problem can be looked into afterwards.
+        try:  # Kept on this computer only, so a problem can be looked into afterwards.
             folder = Path.home() / ('Library/Logs/Voice Desk' if sys.platform == 'darwin' else 'AppData/Local/Voice Desk')
             folder.mkdir(parents=True, exist_ok=True)
             with open(folder / 'activity.log', 'a', encoding='utf-8') as log:
@@ -247,7 +294,7 @@ class Assistant:
         if process and process.poll() is None:
             process.terminate()
 
-    def speak_on_mac(self, text):
+    def speak_here(self, text):
         """Talk with the microphone still on, so the owner can interrupt. See talk.without_echo."""
         self.saying = talk.aloud(text, self.config.get('wake_phrase', 'assistant'))
         self.spoken = (self.spoken + ' ' + self.saying)[-600:] if time.monotonic() - self.spoke_at < 3 else self.saying
@@ -280,8 +327,8 @@ class Assistant:
                 text = self.speech.get(timeout=0.3)
             except queue.Empty:
                 continue
-            if sys.platform == 'darwin':
-                self.speak_on_mac(text)
+            if talks_back():
+                self.speak_here(text)
                 continue
             try:
                 self.speaking.set()
@@ -322,13 +369,17 @@ class Assistant:
     def interpret(self, text, target):
         try:
             command = fast_command(text)
+            if sys.platform == 'win32' and (not command or command.name in ('open_app', 'open_item', 'switch_to')) and not OPEN_AND_SEARCH.fullmatch(text.strip()) and self.in_named_app(text, target):
+                return
             if command:
                 self.events.put(('control', (command, target)))
             elif TASKS.fullmatch(text.strip(' .?!')):
                 self.events.put(('list', None))
+            elif sys.platform == 'win32' and not self.can_control() and (both := OPEN_AND_SEARCH.fullmatch(text.strip())):
+                self.events.put(('control', (Command(SEARCH_HERE, f'{both[2]} in {both[1]}'), target)))
             elif TWO_REQUESTS.search(text) and self.can_control():
                 self.events.put(('offer_control', (text, target)))
-            elif sys.platform == 'darwin' and self.in_open_apps(text, target):
+            elif talks_back() and self.in_open_apps(text, target):
                 pass
             elif talk.is_talk(text) and not quick_reminder(text):
                 self.converse(text)
@@ -350,9 +401,9 @@ class Assistant:
                     return
                 if intent['action'] == 'help':
                     change = None
-                    if sys.platform == 'darwin':
+                    if talks_back():
                         try:
-                            change = mac_window.choose(text, target, self.config['ollama_model'], ollama_api)
+                            change = window_here().choose(text, target, self.config['ollama_model'], ollama_api)
                         except ValueError:
                             pass  # There is no window it may use.
                     if change:
@@ -362,21 +413,54 @@ class Assistant:
                     return
                 self.events.put(('intent', (intent, target)))
         except Exception as exc:
-            self.events.put(('error', f'{type(exc).__name__}: {exc}'))
+            self.events.put(('error', str(exc) if isinstance(exc, ValueError) else f'{type(exc).__name__}: {exc}'))
+
+    def in_named_app(self, text, target):
+        """“Open Canva and create a poster”, or “create a poster” with Canva in front. True when it was dealt with. See in_app.py."""
+        import in_app
+        task = in_app.parse(text)
+        if task:
+            asked, steps = task
+            found = in_app.installed(asked)
+            if not found:
+                raise ValueError(f'I couldn’t find an app called “{asked}” on this laptop.')
+            self.last_app, self.last_time = found[0].lower(), time.monotonic()
+            self.events.put(('status', f'Opening {found[0]}…'))
+            self.say(f'Okay, in {found[0]}.')
+            try:
+                result = in_app.run(self.desktop, asked, steps, self.action_cancel, tell=lambda step: self.events.put(('status', step)))
+            except in_app.NotThere as exc:
+                if self.can_control() and exc.rest:  # Claude can look for another way, after a yes.
+                    self.events.put(('offer_control', (f'In {exc.app}, which is open: {exc.rest}', target)))
+                    return True
+                raise ValueError(f'{exc} {exc.app} is open, so you can say “click”, and the name of a button.') from None
+        else:
+            if quick_reminder(text) or not self.recent_app():
+                return False
+            result = in_app.here(self.desktop, text, target, self.action_cancel)
+            if not result:
+                return False
+        if isinstance(result, in_app.Write):
+            self.events.put(('control', (Command('write', f'compose|window||{result.request}'), result.window)))
+        elif isinstance(result, mac_apps.Ask):
+            self.events.put(('prepared', (result, target, self.action_cancel)))
+        else:
+            self.events.put(('desktop_result', result))
+        return True
 
     def in_open_apps(self, text, target):
         """A wish that needs an app, or the name of something in the window in front. True when it was dealt with."""
         if quick_reminder(text) or talk.ABILITIES.fullmatch(text.strip(' ?.!,')) or talk.FEELING.search(text):
             return False
-        if mac_apps.WISH.match(text) and not re.search(r'\b(?:know|learn|about|tell|explain|why|how|joke|story|poem|essay)\b', text, re.I):
-            name = mac_apps.choose(text, self.config['ollama_model'], ollama_api)
+        if apps_here().WISH.match(text) and not re.search(r'\b(?:know|learn|about|tell|explain|why|how|joke|story|poem|essay)\b', text, re.I):
+            name = apps_here().choose(text, self.config['ollama_model'], ollama_api)
             if name:
                 self.events.put(('idea', (f'I can open {name} for that. Shall I?', f'open {name}')))
                 return True
         if len(text.split()) <= 5 and not talk.is_talk(text):
-            found = mac_window.exactly(text, target)
+            found = window_here().exactly(text, target)
             if found:
-                result = mac_window.careful(target, found)
+                result = window_here().careful(target, found)
                 self.events.put(('prepared', (result, target, self.action_cancel)) if isinstance(result, mac_apps.Ask) else ('desktop_result', result))
                 return True
         return False
@@ -425,6 +509,11 @@ class Assistant:
     def can_control(self):
         return bool(self.config.get('allow_screen_control', True)) and claude_online.ready()
 
+    def local_model(self):
+        """The AI model on this laptop, or an empty string when none is chosen or it runs in the cloud."""
+        model = self.config.get('ollama_model') or ''
+        return '' if 'cloud' in model.lower() else model
+
     def offer_control(self, task, target):
         """No single command fits. Ask before taking over the mouse and keyboard."""
         if not self.action_cancel.is_set():
@@ -438,10 +527,15 @@ class Assistant:
         if not self.config.get('allow_screen_control', True):
             raise ValueError('Controlling the screen is turned off in Settings.')
         if not claude_online.ready():
-            raise ValueError('To control the screen, first add your Claude key in Settings.')
+            if not self.local_model():
+                raise ValueError('To control the screen, choose an AI model on this laptop in Settings, or add your Claude key.')
         from agent import Agent
-        claude = claude_online.Claude(self.config.get('control_model') or claude_online.MODEL)
-        self.agent = agent = Agent(task, self.desktop, claude, lambda step: self.events.put(('agent_step', step)), self.ask_step)
+        if claude_online.ready():
+            claude, limit = claude_online.Claude(self.config.get('control_model') or claude_online.MODEL), 30
+        else:  # The AI on this laptop: free and private, but slower and best at short tasks.
+            from local_brain import Local
+            claude, limit = Local(self.local_model(), ollama_api), 12
+        self.agent = agent = Agent(task, self.desktop, claude, lambda step: self.events.put(('agent_step', step)), self.ask_step, max_steps=limit)
         self.set_busy(True)
         self.status.set('Starting…')
         self.dashboard.show_control(True)
@@ -487,7 +581,7 @@ class Assistant:
             self.dashboard.start_draft()
         self.set_busy(True)
         self.status.set('Writing it. A long text can take half a minute…' if mode == 'compose' else 'Typing…')
-        if mode == 'compose' and sys.platform == 'darwin':
+        if mode == 'compose' and talks_back():
             self.say(talk.starting(words))
 
         def run():
@@ -562,7 +656,7 @@ class Assistant:
             self.events.put(('list', None))
         elif intent['action'] == 'help':
             self.events.put(('result', 'I can’t do that one. The Commands page shows what you can say. For a reminder, include a clear time, such as 5 pm.'))
-        elif intent['action'] == 'play_youtube' and sys.platform == 'darwin':
+        elif intent['action'] == 'play_youtube' and talks_back():
             self.handle_control(Command('play_song', intent['query']), target)  # Only the AI said YouTube.
         elif intent['action'] == 'desktop':
             self.handle_control(Command(intent['query'], intent['title']), target)
@@ -593,10 +687,10 @@ class Assistant:
 
     def process_text(self, text, target):
         text = wake_command(text, self.config.get('wake_phrase', 'assistant')) or text
-        text, remark = talk.for_mac(text) if sys.platform == 'darwin' else (text, '')
+        text, remark = talk.for_mac(text) if sys.platform == 'darwin' else talk.for_windows(text) if sys.platform == 'win32' else (text, '')
         text = corrected(text, self.recent_app())
         answer = text.lower().strip(' .!?,').replace(',', '')
-        if answer in talk.HUSH and sys.platform == 'darwin':
+        if answer in talk.HUSH and talks_back():
             self.hush()
             self.offer = ''
             self.finish()
@@ -645,7 +739,7 @@ class Assistant:
             self.report(remark)
             self.say(remark)
         if re.fullmatch(r"(?:please |can you |could you )?(?:play|put on)(?: me)? (?:a |the |some |any |my )?(?:song|songs|music|something|a tune|tunes)(?: (?:on|from) youtube)?(?: for me)?(?: please)?|play (?:it|that|the video)(?: on youtube)?", text.lower().strip(' .!?,')):
-            if sys.platform == 'darwin' and self.music_is_open(target):
+            if talks_back() and self.music_is_open(target):
                 self.begin()
                 threading.Thread(target=self.interpret, args=('play music on Apple Music', target), daemon=True).start()
                 return
@@ -653,9 +747,16 @@ class Assistant:
             self.say(talk.ASK['ask:song'])
             self.finish()
             return
-        if sys.platform == 'darwin' and re.fullmatch(r'(?:please )?(?:remind me|(?:set|add|make|create) (?:a |me a )?(?:new )?reminder|new reminder)', text.lower().strip(' .!?,')):
+        if talks_back() and re.fullmatch(r'(?:please )?(?:remind me|(?:set|add|make|create) (?:a |me a )?(?:new )?reminder|new reminder)', text.lower().strip(' .!?,')):
             self.expecting = 'ask:remind'
             self.say(talk.ASK['ask:remind'])
+            self.finish()
+            return
+        nothing = SEARCH_NOTHING.fullmatch(text.strip(' .!?,')) if sys.platform == 'win32' else None
+        if nothing and (nothing[1] or nothing[2]):  # "Search on Chrome": for what?
+            self.last_app, self.last_time = (nothing[1] or nothing[2]).lower(), time.monotonic()
+            self.expecting = 'ask:search'
+            self.say(talk.ASK['ask:search'])
             self.finish()
             return
         if self.grid_window and re.fullmatch(r'(?:number |box )?(?:\d|' + '|'.join(GRID_WORDS) + ')', answer):  # Just the number of a box.
@@ -725,14 +826,14 @@ class Assistant:
         Only pauses while Voice Desk itself speaks, so that it doesn't hear its own voice.
         """
         def talking():
-            if sys.platform == 'darwin':
+            if talks_back():
                 return False  # Its own words are recognised and removed, so you can interrupt it.
             return self.speaking.is_set() or not self.speech.empty()
         wake = re.compile(r'\b' + wake_pattern(self.config.get('wake_phrase', 'assistant')) + r'\b', re.I)
         def overheard(audio):
             if self.speaking.is_set() and not wake.search(self.saying) and wake.search(self.voice.transcribe(audio, examples=False)):
                 self.hush()  # You said its name while it was talking, so it stops and listens.
-        interrupt = dict(own_voice=self.speaking.is_set, overheard=overheard) if sys.platform == 'darwin' else {}
+        interrupt = dict(own_voice=self.speaking.is_set, overheard=overheard) if talks_back() else {}
         failures = 0
         while not stop_event.is_set() and not self.stop.is_set():
             if talking():
@@ -797,10 +898,10 @@ class Assistant:
                     continue  # A cough or a click, not words: still waiting for the command.
                 self.awake = kind == 'awake'
                 self.summoned = False
-                if kind in ('awake', 'run') and sys.platform == 'darwin':
+                if kind in ('awake', 'run') and talks_back():
                     self.quiet_music(command_text)
                 interrupted = kind in ('awake', 'run') and (self.chatting or self.speaking.is_set() or not self.speech.empty())
-                if interrupted and sys.platform == 'darwin':
+                if interrupted and talks_back():
                     self.hush()
                     if command_text.lower().strip(' .!?,') in STOP_WORDS | talk.HUSH and not self.busy:
                         self.offer = ''
@@ -822,13 +923,13 @@ class Assistant:
     MUSIC_WORDS = re.compile(r'\b(?:play|resume|continue|next|skip|previous|volume|louder|quieter|softer|turn (?:it )?(?:up|down)|mute|unmute)\b', re.I)
 
     def quiet_music(self, command_text):
-        """Pause Apple Music when the wake word is heard, so the owner is heard, unless the command is about the music."""
+        """Pause the music when the wake word is heard, so the owner is heard, unless the command is about the music."""
         if self.MUSIC_WORDS.search(command_text or '') or getattr(self, 'hushed_music', False):
             return
         def pause():
             try:
-                if mac_apps.music_playing():
-                    mac_apps.player('pause_music')
+                if apps_here().music_playing():
+                    apps_here().player('pause_music')
                     self.hushed_music, self.hushed_at = True, time.monotonic()
             except Exception:
                 pass
@@ -840,7 +941,7 @@ class Assistant:
             self.hushed_music = False
             if time.monotonic() - getattr(self, 'hushed_at', 0) > 20:
                 return  # Too long ago: the song was paused for a command.
-            threading.Thread(target=lambda: mac_apps.player('resume_music'), daemon=True).start()
+            threading.Thread(target=lambda: apps_here().player('resume_music'), daemon=True).start()
 
     def take_command(self, text, target, stop_event):
         """Hand over a spoken command. One at a time: the next waits, but “stop” gets through at once."""
@@ -866,12 +967,12 @@ class Assistant:
             stop_event.wait(0.1)
 
     def invitation(self, cheer=False):
-        """A friendly offer to open one of the apps on this Mac, each one once before any comes again."""
+        """A friendly offer to open one of the apps on this computer, each one once before any comes again."""
         try:
-            window = bool(mac_window.allowed(self.target()))
+            window = bool(window_here().allowed(self.target()))
         except ValueError:
-            window = False  # macOS doesn't let it use the window in front, so it doesn't offer to.
-        ideas = mac_apps.invitations(cheer, window)
+            window = False  # The system doesn't let it use the window in front, so it doesn't offer to.
+        ideas = apps_here().invitations(cheer, window)
         fresh = [idea for idea in ideas if idea[0] not in self.invited]
         if not fresh:
             self.invited, fresh = [], ideas
@@ -881,7 +982,7 @@ class Assistant:
     def suggest(self, ideas):
         """Offer the next step out loud, and remember it for a yes. Not the same offer again and again."""
         idea = next((idea for idea in ideas if idea[0] not in self.offered[-1:]), None)
-        if idea and sys.platform == 'darwin':
+        if idea and talks_back():
             self.offer, self.offer_time = idea[1], time.monotonic() + 900  # Counts from when it is said: a long text may be read first.
             self.offer_words = idea[0]
             if idea[1] == 'ask:do':  # Not a yes or no question: it listens for the answer straight away.
@@ -894,7 +995,7 @@ class Assistant:
         return self.last_app if time.monotonic() - self.last_time < 1800 else ''
 
     def music_is_open(self, target):
-        """Apple Music is the app in front, or the one the last command was about."""
+        """The Music app is the one in front, or the one the last command was about."""
         recent = self.recent_app()
         return 'music' in recent and 'youtube' not in recent or self.desktop.title(target) == 'Music'
 
@@ -902,13 +1003,23 @@ class Assistant:
         """A search with no place named goes to the app opened last: a browser searches Google there, YouTube,
         Spotify and Notes search themselves, and any other app uses its own search box, or says it has none."""
         place = self.recent_app()
+        if sys.platform == 'win32':
+            browser, words = named_in_search(words)
+            if browser:
+                import online
+                online.BROWSER = browser
+                return Command('web_search', words), target
         if place == 'youtube':
             return Command('youtube_search', words), target
         if place == 'spotify':
             return Command('spotify_search', words), target
-        if place == 'notes' and sys.platform == 'darwin':
+        if sys.platform == 'win32':  # The browser in front or opened last, and otherwise the default one. “Search … here” searches inside an app.
+            import online
+            online.BROWSER = apps_here().browser_of(target) or browser_named(place) or online.BROWSER
+            return Command('web_search', words), target
+        if place in NOTES_APP and talks_back():
             return Command('note_edit', 'search|' + words), target
-        if browser_named(place) or place in ('browser', 'google') or sys.platform != 'darwin':
+        if browser_named(place) or place in ('browser', 'google') or not talks_back():
             return Command('web_search', words), target
         pid = target
         if place:  # That app, even when another one has come in front since.
@@ -924,14 +1035,14 @@ class Assistant:
         """Build on the last command: after "open notes", an essay goes into Notes."""
         name, value = command.name, command.value
         place = self.recent_app()
-        if sys.platform == 'darwin':
+        if talks_back():
             import online
             online.BROWSER = browser_named(place) or (online.BROWSER if place in ('youtube', 'browser') else '')
         if name == SEARCH_HERE:
             command, target = self.search_where(value, target)
             name, value = command.name, command.value
         if name == 'play_song':  # A song goes to the app that was opened last, until another one is.
-            if 'youtube' in place or any(place == browser.lower() for browser in mac_apps.BROWSERS) or place in ('browser', 'google'):
+            if 'youtube' in place or any(place == browser.lower() for browser in apps_here().BROWSERS) or place in ('browser', 'google'):
                 command = Command('youtube_play', value)
             elif 'spotify' in place:
                 command = Command('spotify_play', value)
@@ -949,7 +1060,9 @@ class Assistant:
                     target = notes or target
             elif name in NOTE_ACTIONS:
                 target = notes or target
-        if name in NOTE_ACTIONS or name == 'write' and (command.value.split('|')[1] == 'notes' or self.recent_app() == 'notes'):
+        if sys.platform == 'win32' and (self.recent_app() in NOTES_APP or name in NOTE_ACTIONS):
+            command, target = self.in_notepad(command, target)
+        if name in NOTE_ACTIONS or name == 'write' and (command.value.split('|')[1] in NOTES_APP or self.recent_app() in NOTES_APP):
             self.last_app = '' if value == 'quit' else 'notes'
         elif name in ('open_app', 'switch_to', 'open_item'):
             self.last_app = value.lower()
@@ -957,7 +1070,7 @@ class Assistant:
             self.last_app = 'youtube'
         elif name.startswith(('spotify_', 'open_spotify')):
             self.last_app = 'spotify'
-        elif name in ('music_play', 'play_song') and sys.platform == 'darwin':
+        elif name == 'music_play' and talks_back() or name == 'play_song' and sys.platform == 'darwin':
             self.last_app = 'music'
         elif name in ('open_google', 'web_search', 'website'):
             self.last_app = 'browser'
@@ -965,6 +1078,22 @@ class Assistant:
             self.last_command, self.last_value, self.last_time = name, value, time.monotonic()
             self.report(f'Command: {command.name} {command.value}'.strip())
             self.last_said = self.last_said if name == 'type' else f'{name.replace("_", " ")} {value.replace("|", " ")}'[:120]
+        return command, target
+
+    def in_notepad(self, command, target):
+        """The same on Windows, where notes are the tabs of Notepad: commands about a note go there, also when another app is in front."""
+        import win_notes
+        if win_notes.is_notepad(target):
+            return command, target
+        open_now = win_notes.windows()
+        if command.name == 'write' and not command.value.split('|')[1]:
+            mode, _, rest = command.value.split('|', 2)
+            if self.last_command == 'open_app' or not open_now:
+                return Command(command.name, f'{mode}|notes|{rest}'), target
+            computer.bring_forward(open_now[0][0])
+            return command, open_now[0][0]
+        if command.name in NOTE_ACTIONS and open_now and self.recent_app() in NOTES_APP:
+            return command, open_now[0][0]
         return command, target
 
     def handle_control(self, command, target):
@@ -997,7 +1126,7 @@ class Assistant:
             self.pending = None
             self.confirm.configure(state='disabled')
             self.preview.set('Pending action cancelled.')
-            if sys.platform == 'darwin':
+            if talks_back():
                 self.say('Okay, I’ve left it as it was.')
             self.finish()
             return
@@ -1067,17 +1196,17 @@ class Assistant:
             self.prepare_change(command, target)
         elif name == 'lock' and self.power_question():
             self.pending_action = None  # "Lock" as the answer to "shut down?": that is the yes, for locking.
-            self.say('Okay, locking your Mac.')
+            self.say(f'Okay, locking your {talk.machine()}.')
             self.execute_control(command, target, confirmed=True)
         elif name in CONFIRM_ACTIONS:
             self.pending_action = (command, target, time.monotonic() + 45)
             suffix = f' in {self.desktop.title(target)}' if name in ['close_tab', 'close_window'] else ''
             warning = ' Save your work first; this starts immediately after confirmation.' if name in ['shutdown', 'restart'] else ''
             message = f'Request: {name.replace("_", " ")}{" " + command.value if command.value else ""}{suffix}.{warning} Say {self.wake_word()}, confirm action, or {self.wake_word()}, cancel action.'
-            if sys.platform == 'darwin':
-                message = {'shutdown': 'Shall I shut down your Mac? Say yes, or say lock to just lock it.',
-                           'restart': 'Shall I restart your Mac? Say yes, or say lock to just lock it.',
-                           'lock': 'Shall I lock your Mac?'}.get(name, f'Shall I {name.replace("_", " ")}{suffix}?')
+            if talks_back():
+                message = {'shutdown': f'Shall I shut down your {talk.machine()}? Say yes, or say lock to just lock it.',
+                           'restart': f'Shall I restart your {talk.machine()}? Say yes, or say lock to just lock it.',
+                           'lock': f'Shall I lock your {talk.machine()}?'}.get(name, f'Shall I {name.replace("_", " ")}{suffix}?')
             self.preview.set(message)
             self.report(message)
             self.say(message)
@@ -1104,8 +1233,8 @@ class Assistant:
         threading.Thread(target=run, daemon=True).start()
 
     def asking(self, question):
-        """A question that waits for a yes. On a Mac a plain “yes” or “no” answers it, without the name."""
-        if sys.platform == 'darwin':
+        """A question that waits for a yes. A plain “yes” or “no” answers it, without the name."""
+        if talks_back():
             return question if question.rstrip().endswith('?') else question.rstrip() + ' Should I go ahead?'
         return question + f' Say {self.wake_word()}, confirm action, or {self.wake_word()}, cancel action.'
 
@@ -1231,7 +1360,7 @@ class Assistant:
             self.process_text(text, target)
         elif kind in ['awake', 'asleep']:
             self.dashboard.show_wake(kind == 'awake')
-            if kind == 'awake' and sys.platform == 'darwin':
+            if kind == 'awake' and talks_back():
                 self.say(next(talk.LISTENING))
         elif kind == 'chatted':
             asked, reply = value
@@ -1240,7 +1369,7 @@ class Assistant:
             about = talk.topic(asked)
             if about:
                 self.suggest([(f'Do you want me to write about {about} in your notes?', f'write a paragraph about {about}')])
-            elif sys.platform == 'darwin' and (talk.FEELING.search(asked) or reply.startswith(('Hello', 'Hi', 'I’m', 'I can', 'Lots'))):
+            elif talks_back() and (talk.FEELING.search(asked) or reply.startswith(('Hello', 'Hi', 'I’m', 'I can', 'Lots'))):
                 self.suggest(self.invitation(bool(talk.FEELING.search(asked))))
             self.finish()
         elif kind == 'stop_listening':
@@ -1311,7 +1440,7 @@ class Assistant:
             self.dashboard.outcome = ('done', value, time.monotonic())
             self.preview.set(value)
             self.report(value)
-            if sys.platform == 'darwin':  # It can be interrupted there, so it always answers.
+            if talks_back():  # It can be interrupted, so it always answers.
                 self.last_result = value[:200]
                 answer = talk.friendly(value)
                 if answer:
@@ -1335,7 +1464,7 @@ class Assistant:
             self.status.set(prefix + value)
             if kind == 'voice_error':
                 self.stop_handsfree()
-            if kind != 'speech_error' and sys.platform == 'darwin':
+            if kind != 'speech_error' and talks_back():
                 from dashboard import plain_error
                 self.say(talk.sorry(plain_error(value)))
             if kind != 'speech_error':
@@ -1375,7 +1504,7 @@ class Assistant:
         if self.voice_stop.is_set():
             return
         self.awake, self.summoned, self.awake_since = True, True, time.monotonic()
-        if sys.platform == 'darwin':
+        if talks_back():
             self.hush()  # Stop talking, so it hears you.
 
     def close(self):
@@ -1409,6 +1538,17 @@ class Assistant:
 if __name__ == '__main__':
     from theme import sharpen
     sharpen()
+    called = None
+    if sys.platform == 'win32':
+        called = already_running()
+        if not called:  # The capsule is easy to miss, so starting it again opens the window of the one that runs.
+            sys.exit(0)
     root = tk.Tk()
-    Assistant(root)
+    assistant = Assistant(root)
+    if called:
+        def show_when_called():
+            if called():
+                assistant.dashboard.open_window()
+            root.after(400, show_when_called)
+        root.after(400, show_when_called)
     root.mainloop()

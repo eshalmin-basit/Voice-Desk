@@ -33,6 +33,14 @@ if sys.platform == 'darwin':
     except Exception as exc:
         print('CHECK: pyobjc -', type(exc).__name__ + ':', exc)
     print('NOTE: macOS asks for Microphone permission the first time you record.')
+if sys.platform == 'win32':
+    for module, use in [('comtypes', 'reading and using windows'), ('win32cred', 'online voices and keys'), ('PIL', 'the capsule: python -m pip install Pillow')]:
+        print('OK:' if importlib.util.find_spec(module) else 'CHECK:', module, '-', use)
+    try:
+        import win_voice
+        print('Voices:', ', '.join(win_voice.installed()))
+    except Exception as exc:
+        print('CHECK: Windows voices -', type(exc).__name__ + ':', exc)
 for module in ['yt_dlp', 'spotipy']:
     print('OPTIONAL:', module, 'installed' if importlib.util.find_spec(module) else 'not installed')
 print('No changes made. Voice output and microphone recording still need separate tests.')

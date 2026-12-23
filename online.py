@@ -61,7 +61,7 @@ def check_cancel(cancel_event):
         raise ValueError('Command cancelled.')
 
 
-# The browser the owner opened last, on a Mac. Pages open there instead of in the default browser.
+# The browser the owner opened last. Pages open there instead of in the default browser.
 BROWSER = ''
 
 
@@ -70,6 +70,10 @@ def open_page(url, cancel_event=None):
     if BROWSER and sys.platform == 'darwin':
         import subprocess
         if not subprocess.run(['open', '-a', BROWSER, url], capture_output=True, timeout=20).returncode:
+            return
+    if BROWSER and sys.platform == 'win32':
+        import win_apps
+        if win_apps.open_in(BROWSER, url):
             return
     if not webbrowser.open(url, new=2):
         raise RuntimeError('Your default browser could not be opened.')

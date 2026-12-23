@@ -53,6 +53,18 @@ You can also double-click **`Start_Assistant.pyw`** to open it without a command
 
 The [UI_GUIDE.md](UI_GUIDE.md) file walks through the dashboard on first run. To play Spotify songs directly, see [SPOTIFY_SETUP.md](SPOTIFY_SETUP.md) (needs Spotify Premium).
 
+### On Windows
+
+Voice Desk opens as just Leo's **capsule**: two eyes at the top of the screen that show what it is doing. Click it to talk, or right-click it for **Open Voice Desk**, **Settings…** and **Quit**. Starting Voice Desk again also opens its window. To always open the window instead, turn off "Open as just the capsule" in Settings.
+
+- **Voices:** it uses the voices built into Windows; choose one in Settings. For the natural online voices from [Sarvam](https://www.sarvam.ai), store your key once and restart Voice Desk. This asks for the key and keeps it in Windows Credential Manager:
+
+  ```cmd
+  cmdkey /generic:"Voice Desk Sarvam" /user:VoiceDesk /pass
+  ```
+- **Notes** are the tabs of Notepad. Bold, italic, headings and lists need the Notepad of Windows 11. Notepad has no underline, highlight or pinned notes, so Leo says so when you ask. Formatting a `.txt` note makes Notepad offer to save it as `.md`.
+- **Music:** "play Yellow" plays it from your Music folder when it is there. Otherwise it plays in the Spotify app, if you have it, without setting anything up, and on YouTube if you don't. Say "on YouTube" to choose that.
+
 ### On a Mac
 
 The steps are the same, with `python3` in place of `python`. Python from python.org includes tkinter; with Homebrew, also run `brew install python-tk@3.12`. To start it by double-click, use **`Start_Assistant.command`**.
@@ -69,13 +81,16 @@ With a note open in Notes, say "write an essay on AI" and the words appear at th
 
 ## What you can say
 
-Start every command with **"Leo,"** in hands-free mode. Say one command at a time, then pause. "Hey Leo" works too, and so does pausing after "Leo". Voice Desk starts listening for it when it opens (turn that off in Settings, or with `listen_on_start`), and keeps listening while it works: "Leo, stop" interrupts writing. What it hears is checked for the word on this computer, and dropped if it isn't a command. Commands build on the last one: after "open notes", "write an essay on AI" goes into Notes. On a Mac, a pill at the top right of the screen shows what it is doing: blue is waiting, amber is listening to you, purple is working, green is done, red went wrong (`show_pill`). It also answers out loud, and you can ask it questions or chat; say "Leo" to interrupt it. Voices ending in "(online)" come from [Sarvam](https://www.sarvam.ai): the words it speaks are sent there, never your own voice. They need a key, kept in the Keychain: `security add-generic-password -a VoiceDesk -s "Voice Desk Sarvam" -w` asks for it.
+Start every command with **"Leo,"** in hands-free mode. Say one command at a time, then pause. "Hey Leo" works too, and so does pausing after "Leo". Voice Desk starts listening for it when it opens (turn that off in Settings, or with `listen_on_start`), and keeps listening while it works: "Leo, stop" interrupts writing. What it hears is checked for the word on this computer, and dropped if it isn't a command. Commands build on the last one: after "open notes", "write an essay on AI" goes into Notes. A capsule with two eyes at the top of the screen shows what it is doing: a green glow is listening to you, purple is working or speaking, amber is asking you something, a green edge is done, red went wrong (`show_pill`). It also answers out loud, and you can ask it questions or chat; say "Leo" to interrupt it. Voices ending in "(online)" come from [Sarvam](https://www.sarvam.ai): the words it speaks are sent there, never your own voice. They need a key. On Windows, see [On Windows](#on-windows). On a Mac it is kept in the Keychain: `security add-generic-password -a VoiceDesk -s "Voice Desk Sarvam" -w` asks for it.
 
-**Apple Notes (Mac):** "new note called shopping list", "open note shopping list", "delete the last paragraph", "remove the word very", "replace cat with dog", "make the title bold", "make a checklist", "undo", "clear the note", "delete this note", "close notes". Clearing or deleting a whole note asks first. The Commands page has more; `mac_notes.py` has them all.
+**Notes (Notepad on Windows, Apple Notes on a Mac):** "new note called shopping list", "open note shopping list", "delete the last paragraph", "remove the word very", "replace cat with dog", "make the title bold", "make a checklist", "undo", "clear the note", "delete this note", "close notes". Clearing or deleting a whole note asks first. The Commands page has more; `mac_notes.py` has them all.
+
+**The window in front:** "what's on this window", "click Save draft", "search for whales here", "read this page", "what's open", "hide Music". Buttons that could send, buy or delete something ask first. Password boxes are never read, and password managers and terminals are off limits.
 
 | Area | Example phrases |
 |---|---|
 | Apps | open Notepad · open Chrome · open Word · open Visual Studio Code · open Spotify app |
+| Inside an app *(Windows)* | open Canva and create a poster about music *(picks a design and writes its words)* · in Canva, add a text box · open Word and write a letter about a school trip · create a presentation in PowerPoint · in WhatsApp, search for Mom |
 | Any app | open WhatsApp · switch to Chrome · close Calculator · close it · close all apps except Chrome *(closing asks first)* |
 | Any file or folder | open Downloads · open file science report · open folder projects · find maths homework |
 | Change files | rename draft to final report · move homework to Documents · delete file old report *(always asks first)* |
@@ -90,13 +105,13 @@ Start every command with **"Leo,"** in hands-free mode. Say one command at a tim
 | Mouse | scroll down · mouse right 100 · click · double click · right click |
 | Precise clicking | show grid → grid five → grid two → click |
 | Audio | volume up · set volume to 50 · max volume · what's the volume · mute · unmute · pause Apple Music · play Apple Music · pause the video · resume the video · next song |
-| Google / YouTube | search Google for solar systems · play study music on YouTube |
+| Google / YouTube | search for whales *(in your browser)* · search Google for solar systems · play study music on YouTube |
 | Spotify | search Spotify for Ocean · play Ocean by Artist on Spotify · pause Spotify |
 | Reminders | remind me to stretch in 2 minutes · save reminder · show my tasks |
 | Confirm | confirm action · cancel action |
 | Power | lock computer · restart computer · shut down computer *(asks for confirmation first)* |
 
-Closing windows, lock, restart and shut down only run after you say **"Leo, confirm action"** within 45 seconds. Moving the mouse to the top-left corner of the screen stops any further mouse/keyboard actions (the PyAutoGUI fail-safe).
+Closing windows, lock, restart and shut down only run after you say **"Leo, yes"** (or "confirm action") within 45 seconds. Moving the mouse to the top-left corner of the screen stops any further mouse/keyboard actions (the PyAutoGUI fail-safe).
 
 ## Let it write for you
 
@@ -106,14 +121,14 @@ Say “Leo, write an essay on AI”. The AI on this laptop writes the text, so n
 - Words that aren't a request are typed as you say them: “type Hello, Sam”.
 - It never sends, posts or saves the text. Read it first: a small AI can get facts wrong.
 - Press Esc to stop typing, then say “Leo, type the rest”. If you switch windows while it is writing, click where you want the text and say “Leo, type it”.
-- On Windows, and in Mac apps that don't take text live, it goes in by pasting at the end, because some apps (such as Notepad) garble letters typed one by one. Whatever you had copied is put back afterwards.
+- In Notepad and Notes the words appear as they are written, and you can use other apps meanwhile. Apps that don't take text live, such as browsers and Word, get it pasted at the end. Whatever you had copied is put back afterwards.
 
 ## Let it use the screen
 
 Say “Leo, take control and search Google for whales”. Voice Desk looks at the window in front, does one step with the real mouse and keyboard, looks again, and carries on until the task is done. A request with two parts, such as “open Notepad and type hello”, is offered the same way and waits for your yes.
 
-- **It needs Claude.** Claude chooses each step. Add your own key under Settings → Controlling the screen; you pay Anthropic per use. The key is kept in Windows Credential Manager.
-- **What is sent:** your task, the steps so far, and the names, text and typed contents of the controls in the window in front. No pictures and no sound. Password boxes are never read.
+- **Who chooses the steps:** the AI on your laptop, free and private. A small model is best at short tasks and stops after 12 steps. For longer tasks you can add a Claude key under Settings → Controlling the screen; you pay Anthropic per use, and the key is kept in Windows Credential Manager.
+- **What is sent when you use Claude** (nothing otherwise): your task, the steps so far, and the names, text and typed contents of the controls in the window in front. No pictures and no sound. Password boxes are never read.
 - **Which apps:** all of them, except Claude and Voice Desk itself. Terminals, password managers, Windows Security and similar apps need your yes before they are read, and again before every click, key or text in them.
 - **To stop it:** press Esc, move the mouse, or say “Leo, stop”. A banner stays at the top while it works.
 - **It asks first** before steps that look like sending, buying, deleting, signing in, accepting or installing, and before opening websites you didn't mention. This goes by the words on the button, so watch it when a task matters.
@@ -138,6 +153,17 @@ Voice-Desk/
 ├── claude_online.py           asks Claude for the next step; keeps the key in Windows Credential Manager
 ├── file_changes.py            renames, moves and recycles one confirmed file or folder
 ├── mac_desktop.py             the macOS versions: front app, open -a, ⌘ shortcuts, media keys, window moves
+├── win_notes.py               the same note commands for Notepad (its tabs are the notes)
+├── win_window.py              uses the window in front on Windows: look, read, search, click by name
+├── win_screen.py              the Windows side of writing live, through the text box's own messages
+├── canva_design.py           picks a Canva design and fills in its words with the AI on your laptop (Windows)
+├── local_brain.py            the AI on your laptop choosing steps for screen control
+├── in_app.py                  does tasks inside an app you name, such as Canva or Word (Windows)
+├── win_apps.py                open apps, browsers, music and Spotify on Windows
+├── win_sound.py               volume, and pausing whatever is playing, on Windows
+├── win_voice.py               the voices built into Windows, which can be interrupted
+├── win_pill.py, win_wake.py   Leo's capsule and the wake-up light on Windows (win_layer.py draws them)
+├── mac_*.py                   the same for macOS; mac_notes.py also understands the note phrases for both
 ├── core.py                    local Ollama for free-form wording, reminder dates, task database
 ├── online.py                  Google, YouTube and Spotify search commands
 ├── spotify_control.py         optional Spotify playback through the official API

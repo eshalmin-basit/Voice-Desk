@@ -37,7 +37,7 @@ class PhraseTests(unittest.TestCase):
             self.assertIsNone(n.parse(said), said)
 
     def test_only_on_a_mac(self):
-        with patch('desktop.sys', SimpleNamespace(platform='win32')):
+        with patch('desktop.sys', SimpleNamespace(platform='linux')):
             self.assertNotIn(getattr(fast_command('close notes'), 'name', ''), NOTE_ACTIONS)
         self.assertTrue(NOTE_ACTIONS <= NAMES)
 

@@ -183,6 +183,7 @@ class AppTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'turned off'):
             app.start_control('search for whales', 1)
         app.config = {}
+        app.config['ollama_model'] = ''
         with patch('app.claude_online.ready', return_value=False), self.assertRaisesRegex(ValueError, 'Claude key'):
             app.start_control('search for whales', 1)
 

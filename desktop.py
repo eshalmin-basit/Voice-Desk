@@ -52,7 +52,7 @@ WRITING = {'write', 'type_draft'}
 # Apple Notes on a Mac: 'action|details'. Only from the user's own words. 'note_remove' clears or deletes a
 # whole note, so it is prepared and confirmed first. See mac_notes.py.
 NOTE_ACTIONS = {'note_edit', 'note_remove'}
-# The window in front on a Mac: 'action|details', only from the user's own words. See mac_window.py.
+# The window in front: 'action|details', only from the user's own words. See mac_window.py and win_window.py.
 WINDOW = {'window_do'}
 # "search …" with no place named: app.py searches in the app opened last (a browser, YouTube, Notes, or that app's own search box).
 SEARCH_HERE = 'search_here'
@@ -343,6 +343,17 @@ def media_command(lower):
     return None
 
 
+def notepad_command(raw):
+    """What mac_notes.py understands, on Windows, where people also say “notepad”. Opening and closing Notepad itself is left to open_app and close_app."""
+    said = re.sub(r'\bnote ?pad\b', 'notes', raw, flags=re.I)
+    if re.fullmatch(r'(?:please )?(?:open|start|launch|show|go to|switch to)(?: up)?(?: the| my)? notes?(?: app)?', raw.strip(' .!?'), re.I):
+        return 'open_app', 'notepad'
+    found = mac_notes.parse(said)
+    if re.fullmatch(r'(?:please )?(?:open )?(?:a )?new (?:incognito |private |inprivate )?window', raw.strip(' .!?'), re.I):
+        return 'window_do', 'click|' + re.search(r'new .*window', raw, re.I)[0].lower()
+    return None if found and said != raw and re.match(r'(?:quit|window)\b', found[1]) else found
+
+
 def exact_command(text):
     """Exact control phrases bypass Ollama; literal dictation is never rewritten by it."""
     raw = text.strip()
@@ -362,10 +373,10 @@ def exact_command(text):
     media = media_command(lower)
     if media:
         return validate(media)
-    in_window = mac_window.parse(raw) if sys.platform == 'darwin' and lower not in ALIASES and lower[6:].replace(' ', '_') not in KEYS else None
+    in_window = mac_window.parse(raw) if sys.platform in ('darwin', 'win32') and lower not in ALIASES and lower[6:].replace(' ', '_') not in KEYS else None
     if in_window:
         return validate(Command('window_do', in_window))
-    in_notes = mac_notes.parse(raw) if sys.platform == 'darwin' else None
+    in_notes = mac_notes.parse(raw) if sys.platform == 'darwin' else notepad_command(raw) if sys.platform == 'win32' else None
     if in_notes:
         return validate(Command(*in_notes))
     writing = writing_request(raw)
@@ -568,6 +579,9 @@ class Desktop:
         """Find the file or windows meant and describe what would happen, without doing it."""
         if command.name == 'note_remove' and sys.platform == 'darwin':
             return mac_notes.prepare(self, validate(command).value, target, cancel_event)
+        if command.name == 'note_remove' and sys.platform == 'win32':
+            import win_notes
+            return win_notes.prepare(self, validate(command).value, target, cancel_event)
         if sys.platform != 'win32':
             raise ValueError('This needs Windows.')
         if command.name == 'close_app':
@@ -603,6 +617,9 @@ class Desktop:
             if not confirmed or not isinstance(command, mac_notes.NoteChange):
                 raise ValueError('This change needs to be shown to you and confirmed first.')
             computer.cancelled(cancel_event)
+            if sys.platform == 'win32':
+                import win_notes
+                return win_notes.apply(self, command, cancel_event)
             return mac_notes.apply(self, command, cancel_event)
         if isinstance(command, mac_apps.Ask):
             if not confirmed:
@@ -628,6 +645,10 @@ class Desktop:
             return mac_apps.close(value)
         if name == 'close_app':
             raise ValueError('The windows to close need to be shown to you first.')
+        if sys.platform == 'win32':
+            done = self.sound_on_windows(name, value, cancel_event)
+            if done:
+                return done
         if name == 'play_song':
             # Your own songs play in Apple Music; the rest are searched for there. YouTube only when it is named.
             name = 'music_play' if sys.platform == 'darwin' else 'youtube_play'
@@ -661,10 +682,16 @@ class Desktop:
             raise ValueError('Desktop controls in this version require Windows or macOS.')
         if name == 'note_edit':
             if sys.platform != 'darwin':
+                if sys.platform == 'win32':
+                    import win_notes
+                    return win_notes.run(self, value, target, cancel_event)
                 raise ValueError('This needs Notes on a Mac.')
             return mac_notes.run(self, value, target, cancel_event)
         if name in WINDOW:
             if sys.platform != 'darwin':
+                if sys.platform == 'win32':
+                    import win_window
+                    return win_window.run(value, target)
                 raise ValueError('This needs a Mac.')
             return mac_window.run(value, target)
         if name not in GLOBAL_ACTIONS and not (sys.platform == 'darwin' and name == 'show_desktop'):
@@ -702,6 +729,37 @@ class Desktop:
         if name in ['shutdown', 'restart']:
             return 'Requested immediate ' + name + '. Open apps may ask you to save your work.'
         return 'Done: ' + name.replace('_', ' ') + (f' {value}' if name != 'type' and value else '')
+
+    def sound_on_windows(self, name, value, cancel_event=None):
+        """Music, videos and the volume on Windows. None when this is another kind of command, or is done the usual way."""
+        import win_apps
+        import win_sound
+        if name in VOLUME:
+            return win_sound.volume(name, int(value)) if name == 'set_volume' else win_sound.volume(name)
+        if name in ('pause_music', 'resume_music'):
+            return win_apps.pause_or_resume(name, value)
+        if name in ('play_song', 'music_play'):
+            try:  # Your own songs first.
+                return win_apps.play_music(value)
+            except win_apps.NotInLibrary:
+                if name == 'music_play':
+                    return win_apps.search_store(value)
+                if self.config.get('allow_spotify') and not self.config.get('spotify_client_id') and win_apps.has_spotify():
+                    return win_apps.spotify_play(value)
+                return self.play_on_youtube(value, cancel_event)
+        if name == 'youtube_play':
+            return self.play_on_youtube(value, cancel_event)
+        if name.startswith(('spotify_', 'open_spotify')) and name != 'spotify_devices' and not self.config.get('spotify_client_id') and win_apps.has_spotify():
+            return win_apps.spotify(name, value)  # The installed app, without setting anything up.
+        return None
+
+    def play_on_youtube(self, value, cancel_event=None):
+        import win_apps
+        result = run_online('youtube_play', value, self.config, cancel_event)
+        if 'first YouTube result' not in result:
+            return result
+        # Say it is playing only when the browser really makes sound.
+        return f'Playing {value} on YouTube.' if win_apps.start_browser_video() else f'I’ve opened {value} on YouTube. If it doesn’t start, click play.'
 
     def execute_mac(self, command, target, cancel_event=None):
         name, value = command.name, command.value

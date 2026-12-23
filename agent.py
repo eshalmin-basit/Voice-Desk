@@ -22,7 +22,7 @@ KEY_NAMES = {'return': 'enter', 'escape': 'esc', 'page down': 'pagedown', 'page 
 # Its own window, and Claude, where a click could approve things on the owner's behalf.
 NEVER = re.compile(r'\b(?:claude|voice desk)\b', re.I)
 # Apps that can change the whole computer, or hold secrets. Each needs a yes before it is read, and before every step in it.
-SENSITIVE = re.compile(r'\b(?:terminal|powershell|pwsh|cmd|command prompt|conhost|wt|regedit|registry|mmc|taskmgr|task manager|'
+SENSITIVE = re.compile(r'\b(?:\w*terminal|openconsole|mintty|alacritty|wezterm\S*|powershell|pwsh|cmd|command prompt|conhost|wt|regedit|registry|mmc|taskmgr|task manager|'
                         r'windows security|sechealthui|credential|consent|keepass\w*|1password|bitwarden|lastpass|dashlane|authenticator)\b', re.I)
 # Steps that send, spend, delete, agree or sign in always wait for a yes.
 RISKY = re.compile(r'\b(?:send|submit|post|publish|share|reply|tweet|pay|buy|purchase|order|checkout|check out|subscribe|donate|transfer|book|'
@@ -151,7 +151,7 @@ def unexpected_site(text, task):
 def needs_yes(step, screen, task=''):
     """Why this step must wait for the owner, or an empty string."""
     if step.action in ('open', 'switch') and sensitive(step.text):
-        return 'What it shows will be sent to Claude, and it can change important things. I’ll ask before each step in it.'
+        return 'The AI will read what it shows, and it can change important things. I’ll ask before each step in it.'
     if screen and screen.sensitive and step.action in ('click', 'double_click', 'right_click', 'type', 'press'):
         return 'This app can change important things.'
     if step.action in ('click', 'double_click', 'right_click') and step.element:

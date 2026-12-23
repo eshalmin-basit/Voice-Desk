@@ -37,7 +37,8 @@ SETTINGS = {'wifi': 'network-wifi', 'wi fi': 'network-wifi', 'internet': 'networ
             'taskbar': 'taskbar', 'date': 'dateandtime', 'time': 'dateandtime', 'language': 'regionlanguage',
             'update': 'windowsupdate', 'windows update': 'windowsupdate', 'privacy': 'privacy', 'accounts': 'accounts', 'about': 'about'}
 EXE_NAMES = {'msedge': 'edge', 'winword': 'word', 'powerpnt': 'powerpoint', 'code': 'visual studio code', 'calculatorapp': 'calculator',
-             'mspaint': 'paint', 'explorer': 'file explorer', 'windowsterminal': 'terminal', 'ms-teams': 'teams', 'olk': 'outlook'}
+             'mspaint': 'paint', 'explorer': 'file explorer', 'windowsterminal': 'terminal', 'ms-teams': 'teams', 'olk': 'outlook',
+             'whatsapp.root': 'whatsapp', 'taskmgr': 'task manager'}
 
 
 def words(text):
